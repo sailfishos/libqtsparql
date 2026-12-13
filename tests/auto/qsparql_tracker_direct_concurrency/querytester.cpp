@@ -46,8 +46,13 @@ namespace {
 
 QPair<int,int> randomRangeIn(int max)
 {
+#if QT_VERSION >= QT_VERSION_CHECK(5, 10, 0)
+    const int low = QRandomGenerator::global()->bounded(max-1) + 1;
+    const int high = QRandomGenerator::global()->bounded((max+1) - low) + low;
+#else
     const int low = qrand() % (max-1) + 1;
     const int high = qrand() % ((max+1) - low) + low;
+#endif
     return qMakePair(low, high);
 }
 
@@ -55,8 +60,10 @@ void seedRandomRangeGenerator()
 {
     static bool seeded = false;
     if (!seeded) {
+#if QT_VERSION < QT_VERSION_CHECK(5, 10, 0)
         QTime time = QTime::currentTime();
         qsrand((uint)time.msec());
+#endif
         seeded = true;
     }
 }
