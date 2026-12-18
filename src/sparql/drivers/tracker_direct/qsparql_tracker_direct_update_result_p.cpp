@@ -135,8 +135,13 @@ void QTrackerDirectUpdateResult::waitForFinished()
 
 void QTrackerDirectUpdateResult::terminate()
 {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    if (resultFinished.loadRelaxed() == 0) {
+        resultFinished.storeRelaxed(1);
+#else
     if (resultFinished.load() == 0) {
         resultFinished.store(1);
+#endif
         Q_EMIT finished();
     }
 }
@@ -157,7 +162,11 @@ void QTrackerDirectUpdateResult::stopAndWait()
         queryRunner->wait();
     }
     driverPrivate = 0;
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    resultFinished.storeRelaxed(1);
+#else
     resultFinished.store(1);
+#endif
     delete queryRunner; queryRunner = 0;
 }
 

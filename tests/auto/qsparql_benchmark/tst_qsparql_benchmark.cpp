@@ -768,7 +768,7 @@ void tst_QSparqlBenchmark::startXMLreport()
     //Get QSparql and tracker version number
     QString qsparql_ver;
     QProcess p;
-    p.start("apt-cache show libqtsparql0");
+    p.start("apt-cache", QStringList() << "show libqtsparql0");
     p.waitForFinished(10000);
     QString qsparql_output = p.readAllStandardOutput();
     QRegExp rx("Version:\\s+(\\d+\\.\\d+\\.\\d+)");
@@ -777,13 +777,13 @@ void tst_QSparqlBenchmark::startXMLreport()
     }
     if(qsparql_ver.isEmpty())
     {
-        p.start("pkg-config --modversion QtSparql");
+        p.start("pkg-config", QStringList() << "--modversion" << "QtSparql");
         p.waitForFinished(10000);
         qsparql_ver = p.readAllStandardOutput();
     }
     if(qsparql_ver.isEmpty())
         qsparql_ver="Unknown";
-    p.start("tracker-info -V");
+    p.start("tracker-info", QStringList() << "-V");
     p.waitForFinished(10000);
     QString tracker_ver = p.readAllStandardOutput();
 
@@ -797,9 +797,17 @@ void tst_QSparqlBenchmark::startXMLreport()
 
     QDomText dateText = result.createTextNode(QDate::currentDate().toString());
     QDomText trackerText = result.createTextNode(tracker_ver.
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    split("\n", Qt::SkipEmptyParts).at(0));
+#else
     split("\n", QString::SkipEmptyParts).at(0));
+#endif
     QDomText sparqlText = result.createTextNode(QString("QSparql %1").
+#if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
+    arg(qsparql_ver.split("\n", Qt::SkipEmptyParts).at(0)));
+#else
     arg(qsparql_ver.split("\n", QString::SkipEmptyParts).at(0)));
+#endif
 
     createdElement.appendChild(dateText);
     trackerElement.appendChild(trackerText);

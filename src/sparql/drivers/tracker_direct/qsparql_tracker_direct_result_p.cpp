@@ -52,7 +52,11 @@ QTrackerDirectQueryRunner::QTrackerDirectQueryRunner(QTrackerDirectResult *resul
 void QTrackerDirectQueryRunner::runOrWait()
 {
     if (acquireRunSemaphore()) {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+        if (runFinished.loadRelaxed() == 0)
+#else
         if (runFinished.load() == 0)
+#endif
             run();
         else
             runSemaphore.release(1);
@@ -82,10 +86,18 @@ void QTrackerDirectQueryRunner::wait()
 
 void QTrackerDirectQueryRunner::run()
 {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    if (runFinished.loadRelaxed() == 0) {
+#else
     if (runFinished.load() == 0) {
+#endif
         result->run();
     }
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    runFinished.storeRelaxed(1);
+#else
     runFinished.store(1);
+#endif
     runSemaphore.release(1);
 }
 
@@ -117,6 +129,10 @@ void QTrackerDirectResult::driverClosing()
 
 bool QTrackerDirectResult::isFinished() const
 {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    return resultFinished.loadRelaxed() == 1;
+#else
     return resultFinished.load() == 1;
+#endif
 }
 
