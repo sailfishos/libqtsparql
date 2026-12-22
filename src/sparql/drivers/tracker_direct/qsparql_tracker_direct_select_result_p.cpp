@@ -281,8 +281,13 @@ void QTrackerDirectSelectResult::terminate()
         emitDataReady(results.count());
     }
 
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    if (resultFinished.loadRelaxed() == 0) {
+        resultFinished.storeRelaxed(1);
+#else
     if (resultFinished.load() == 0) {
         resultFinished.store(1);
+#endif
         Q_EMIT finished();
     }
     if (cursor) {
@@ -294,7 +299,11 @@ void QTrackerDirectSelectResult::terminate()
 void QTrackerDirectSelectResult::stopAndWait()
 {
     if (queryRunner) {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+        resultFinished.storeRelaxed(1);
+#else
         resultFinished.store(1);
+#endif
         queryRunner->wait();
     }
 

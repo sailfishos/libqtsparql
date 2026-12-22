@@ -188,7 +188,11 @@ void QSparqlQueryModelPrivate::findRoleNames()
             }
         }
 
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+        QStringList stringList = queryString.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+#else
         QStringList stringList = queryString.split(QLatin1Char(' '), QString::SkipEmptyParts);
+#endif
         Q_FOREACH(QString word, stringList) {
             if ((word.at(0) == QLatin1Char('?') || word.at(0) == QLatin1Char('$'))
             && (!word.contains(QLatin1Char(';')) && !word.contains(QLatin1Char(':')))) {
@@ -197,7 +201,11 @@ void QSparqlQueryModelPrivate::findRoleNames()
                 // select ?u{?u a ... is valid, need to make sure
                 // this is dealt with
                 if (word.contains(QLatin1Char('{'))) {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+                   word = word.split(QLatin1Char('{'), Qt::SkipEmptyParts).at(0);
+#else
                    word = word.split(QLatin1Char('{'), QString::SkipEmptyParts).at(0);
+#endif
                 }
                 QRegExp cleanUp(QLatin1String("[,]|[{]|[}]|[.]"));
                 word.replace(cleanUp,QLatin1String(""));

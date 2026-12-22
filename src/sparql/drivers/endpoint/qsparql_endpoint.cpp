@@ -63,11 +63,7 @@
 #include <QtNetwork/qnetworkproxy.h>
 #include <QtNetwork/qauthenticator.h>
 
-#include <QtXml/QDomNode>
-#include <QtXml/QDomDocument>
-#include <QtXml/QDomElement>
-#include <QtXml/QXmlDefaultHandler>
-#include <QtXml/QXmlInputSource>
+#include <QXmlStreamReader>
 
 #include <qdebug.h>
 
@@ -91,20 +87,7 @@ struct EndpointDriverPrivate {
     bool managerOwned;
 };
 
-// This class is only needed for debugging reasons
-class XmlInputSource : public QXmlInputSource
-{
-public:
-    XmlInputSource(QIODevice * dev) : QXmlInputSource(dev) {}
-
-    void fetchData()
-    {
-        QXmlInputSource::fetchData();
-        // qDebug() << "data" << data();
-    }
-};
-
-class XmlResultsParser : public QXmlDefaultHandler
+class XmlResultsParser
 {
 public:
     XmlResultsParser(EndpointResultPrivate * res) : d(res)
@@ -114,20 +97,17 @@ public:
     bool startElement(  const QString & namespaceURI,
                         const QString & localName,
                         const QString &qName,
-                        const QXmlAttributes &attributes);
+                        const QXmlStreamAttributes &attributes);
 
     bool endElement(    const QString & namespaceURI,
                         const QString & localName,
                         const QString &qName);
 
     bool characters(const QString &str);
-    bool fatalError(const QXmlParseException &exception);
-    QString errorString() const;
 
 private:
     QString currentText;
-    QString errorStr;
-    QXmlAttributes lattrs;
+    QXmlStreamAttributes lattrs;
     QSparqlBinding binding;
     QSparqlResultRow resultRow;
     EndpointResultPrivate * d;
@@ -137,14 +117,13 @@ class EndpointResultPrivate  : public QObject {
     Q_OBJECT
 public:
     EndpointResultPrivate(EndpointResult *result, EndpointDriverPrivate *dpp)
-    : reply(0), xml(0), parser(0), reader(0),
+    : reply(0), parser(0), reader(0),
         isFinished(false), noResults(false), loop(0), q(result), driverPrivate(dpp)
     {
     }
 
     ~EndpointResultPrivate()
     {
-        delete xml;
         delete parser;
         delete reader;
     }
@@ -156,9 +135,8 @@ public:
 
     QNetworkReply *reply;
     QByteArray buffer;
-    XmlInputSource *xml;
     XmlResultsParser *parser;
-    QXmlSimpleReader *reader;
+    QXmlStreamReader *reader;
     QVector<QSparqlResultRow> results;
     bool isFinished;
     bool noResults;
@@ -178,7 +156,7 @@ public Q_SLOTS:
 bool XmlResultsParser::startElement(const QString & namespaceURI,
                             const QString & localName,
                             const QString &qName,
-                            const QXmlAttributes &attributes)
+                            const QXmlStreamAttributes &attributes)
 {
     Q_UNUSED(namespaceURI);
     Q_UNUSED(localName);
@@ -193,7 +171,7 @@ bool XmlResultsParser::startElement(const QString & namespaceURI,
         resultRow = QSparqlResultRow();
     } else if (qName == QLatin1String("binding")) {
         binding = QSparqlBinding();
-        binding.setName(attributes.value(QString::fromLatin1("name")));
+        binding.setName(attributes.value(QString::fromLatin1("name")).toString());
     } else if (qName == QLatin1String("bnode")) {
     } else if (qName == QLatin1String("uri")) {
     } else if (qName == QLatin1String("literal")) {
@@ -234,16 +212,16 @@ bool XmlResultsParser::endElement(const QString & namespaceURI,
             QUrl url(currentText);
             binding.setValue(QVariant(url));
         } else if (qName == QLatin1String("literal")) {
-            if (lattrs.index(QString::fromLatin1("datatype")) != -1) {
-                if (lattrs.index(QString::fromLatin1("xsi:type")) != -1) {
+            if (lattrs.hasAttribute(QString::fromLatin1("datatype"))) {
+                if (lattrs.hasAttribute(QString::fromLatin1("xsi:type"))) {
                     // TODO: How should we treat xsi:types here?
-                    binding.setValue(currentText, QUrl(lattrs.value(QString::fromLatin1("datatype"))));
+                    binding.setValue(currentText, QUrl(lattrs.value(QString::fromLatin1("datatype")).toString()));
                 } else {
-                    binding.setValue(currentText, QUrl(lattrs.value(QString::fromLatin1("datatype"))));
+                    binding.setValue(currentText, QUrl(lattrs.value(QString::fromLatin1("datatype")).toString()));
                 }
-            } else if (lattrs.index(QString::fromLatin1("xml:lang")) != -1) {
+            } else if (lattrs.hasAttribute(QString::fromLatin1("xml:lang"))) {
                 binding.setValue(QVariant(currentText));
-                binding.setLanguageTag(lattrs.value(QString::fromLatin1("xml:lang")));
+                binding.setLanguageTag(lattrs.value(QString::fromLatin1("xml:lang")).toString());
             } else {
                 binding.setValue(QVariant(currentText));
             }
@@ -258,17 +236,6 @@ bool XmlResultsParser::characters(const QString &str)
 {
     currentText += str;
     return true;
-}
-
-bool XmlResultsParser::fatalError(const QXmlParseException &exception)
-{
-    Q_UNUSED(exception);
-    return false;
-}
-
-QString XmlResultsParser::errorString() const
-{
-    return errorStr;
 }
 
 void EndpointResultPrivate::authenticate(QNetworkReply * reply, QAuthenticator * authenticator)
@@ -312,27 +279,43 @@ void EndpointResultPrivate::readData()
         return;
     }
 
-    if (reader == 0) {
-        parser = new XmlResultsParser(this);
-        reader = new QXmlSimpleReader();
-        reader->setContentHandler(parser);
-        reader->setErrorHandler(parser);
+    if (reader->hasError() && reader->error() != QXmlStreamReader::PrematureEndOfDocumentError) {
+        q->setLastError(QSparqlError(reader->errorString(), QSparqlError::StatementError));
+        terminate();
+        qWarning() << "QEndpoint:" << q->lastError() << q->query();
+        return;
+    }
 
-        if (!reader->parse(xml, true)) {
-            q->setLastError(QSparqlError(xml->data(), QSparqlError::StatementError));
-            terminate();
-            qWarning() << "QEndpoint:" << q->lastError() << q->query();
-            return;
+    if (parser == 0) {
+        parser = new XmlResultsParser(this);
+    }
+
+    while (!reader->atEnd() && !reader->hasError()) {
+        QXmlStreamReader::TokenType token = reader->readNext();
+
+        if (token == QXmlStreamReader::StartElement) {
+            qDebug() << "Start Element:" << reader->name().toString();
+            parser->startElement(reader->namespaceUri().toString(),
+                                 reader->name().toString(),
+                                 reader->qualifiedName().toString(),
+                                 reader->attributes());
+        } else if (token == QXmlStreamReader::EndElement) {
+            qDebug() << "Start Element:" << reader->name().toString();
+            parser->endElement(reader->namespaceUri().toString(),
+                               reader->name().toString(),
+                               reader->qualifiedName().toString());
+        } else if (token == QXmlStreamReader::Characters && !reader->isWhitespace()) {
+            // This will process the resolved character data
+            qDebug() << "Characters:" << reader->text().toString();
+            parser->characters(reader->text().toString());
         }
     }
 
-    while (reply->bytesAvailable() > 0) {
-        if (!reader->parseContinue()) {
-            q->setLastError(QSparqlError(xml->data(), QSparqlError::StatementError));
-            terminate();
-            qWarning() << "QEndpoint:" << q->lastError() << q->query();
-            return;
-        }
+    if (reader->hasError() && reader->error() != QXmlStreamReader::PrematureEndOfDocumentError) {
+        q->setLastError(QSparqlError(reader->errorString(), QSparqlError::StatementError));
+        terminate();
+        qWarning() << "QEndpoint:" << q->lastError() << q->query();
+        return;
     }
 
     q->Q_EMIT dataReady(results.count());
@@ -456,7 +439,7 @@ bool EndpointResult::exec(const QString& query, QSparqlQuery::StatementType type
     d->reply = d->driverPrivate->manager->get(request);
 
     if (!isGraph())
-        d->xml = new XmlInputSource(d->reply);
+        d->reader = new QXmlStreamReader(d->reply);
 
     // We don't want to add any results if it's an insert or delete, however, we still need to parse them
     // because there may be warnings that need to be printed

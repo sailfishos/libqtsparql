@@ -81,7 +81,11 @@ void QTrackerDirectSyncResult::run()
 
 void QTrackerDirectSyncResult::terminate()
 {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+    resultFinished.storeRelaxed(1);
+#else
     resultFinished.store(1);
+#endif
     // can revert back to sync mode for the result now
     isAsync = false;
     Q_EMIT finished();
@@ -283,7 +287,11 @@ QString QTrackerDirectSyncResult::stringValue(int i) const
 void QTrackerDirectSyncResult::stopAndWait()
 {
     if (queryRunner) {
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+        resultFinished.storeRelaxed(1);
+#else
         resultFinished.store(1);
+#endif
         queryRunner->wait();
         delete queryRunner; queryRunner = 0;
     }
@@ -300,7 +308,11 @@ bool QTrackerDirectSyncResult::isFinished() const
     // check isAsync
     if (queryRunner && isAsync) {
         // return false until the async execution as finnished
+#if (QT_VERSION >= QT_VERSION_CHECK(5, 14, 0))
+        return (resultFinished.loadRelaxed() == 1);
+#else
         return (resultFinished.load() == 1);
+#endif
     } else {
         return !cursor;
     }
